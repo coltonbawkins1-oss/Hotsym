@@ -51,8 +51,8 @@ inputs:
     description: License key, required for private repositories. Defaults to the HOTSYM_LICENSE_KEY environment variable.
     default: ""
   version:
-    description: Hotsym release to run.
-    default: v0.1.0
+    description: Hotsym release to run. Defaults to the action ref tag (for example, v0.1.2).
+    default: ""
 
 runs:
   using: composite
@@ -61,7 +61,7 @@ runs:
       id: install
       shell: bash
       env:
-        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERSION: ${{ inputs.version || github.action_ref }}
       run: |
         set -euo pipefail
         fail() { echo "::error title=Hotsym::$1"; exit 1; }
@@ -80,7 +80,7 @@ runs:
         # Tags start with "v", but archive names do not.
         version="${INPUT_VERSION#v}"
         [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
-          fail "The version input must be a release such as v0.1.0."
+          fail "The version input must be a release such as v0.1.2 (got '$INPUT_VERSION')."
 
         archive="hotsym_${version}_${os}_${arch}.tar.gz"
         url="https://github.com/coltonbawkins1-oss/hotsym/releases/download/v${version}"
