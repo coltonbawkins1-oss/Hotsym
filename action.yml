@@ -1,0 +1,147 @@
+name: Hotsym
+description: Detects Go benchmark regressions in pull requests and attributes them to the functions responsible.
+author: Colton Bawkins
+branding:
+  icon: activity
+  color: red
+
+# The defaults mirror the flags of `hotsym run` in cmd/hotsym/main.go. An input
+# set to an empty string falls back to the CLI's own default.
+inputs:
+  base:
+    description: Base git ref. If it is missing from a shallow clone, the pull request's base commit is fetched instead.
+    default: origin/main
+  head:
+    description: Head git ref.
+    default: HEAD
+  pkg:
+    description: Go package pattern to scope.
+    default: ./...
+  bench:
+    description: Benchmark regex pattern.
+    default: .
+  rounds:
+    description: Paired rounds, as a positive even integer. 0 chooses automatically.
+    default: "0"
+  min-delta:
+    description: Minimum median regression to report, as a fraction (0.03 is 3%).
+    default: "0.03"
+  alpha:
+    description: Significance level for Holm-Bonferroni.
+    default: "0.05"
+  timeout:
+    description: Total benchmark execution budget, as a Go duration.
+    default: 8m
+  max-benchmarks:
+    description: Maximum number of scoped benchmarks to run.
+    default: "50"
+  goflags:
+    description: Extra flags passed to `go test -c`.
+    default: ""
+  profile:
+    description: Profile confirmed regressions to attribute them to functions.
+    default: "true"
+  comment-pr:
+    description: Post or update a pull request comment. Requires the pull-requests write permission.
+    default: "true"
+  fail-on-regression:
+    description: Fail the step when a regression is confirmed.
+    default: "false"
+  license-key:
+    description: License key, required for private repositories. Defaults to the HOTSYM_LICENSE_KEY environment variable.
+    default: ""
+  version:
+    description: Hotsym release to run.
+    default: v0.1.0
+
+runs:
+  using: composite
+  steps:
+    - name: Install Hotsym
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=Hotsym::$1"; exit 1; }
+
+        case "$RUNNER_OS" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          *) fail "Unsupported runner OS $RUNNER_OS. Use a Linux or macOS runner." ;;
+        esac
+        case "$RUNNER_ARCH" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) fail "Unsupported runner architecture $RUNNER_ARCH. Use an X64 or ARM64 runner." ;;
+        esac
+
+        # Tags start with "v", but archive names do not.
+        version="${INPUT_VERSION#v}"
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+          fail "The version input must be a release such as v0.1.0."
+
+        archive="hotsym_${version}_${os}_${arch}.tar.gz"
+        url="https://github.com/coltonbawkins1-oss/hotsym/releases/download/v${version}"
+        dir="$(mktemp -d "$RUNNER_TEMP/hotsym.XXXXXX")"
+        cd "$dir"
+
+        # --fail-early stops a failed first download being masked by the second.
+        curl --fail --fail-early --silent --show-error --location --proto '=https' \
+          --retry 3 --connect-timeout 10 --remote-name-all \
+          "$url/$archive" "$url/checksums.txt" ||
+          fail "Could not download $archive from release v$version."
+
+        # Check only this archive, and require that it is listed at all.
+        awk -v name="$archive" '$2 == name' checksums.txt > archive.sha256
+        [[ -s archive.sha256 ]] || fail "checksums.txt does not list $archive."
+        if [[ "$os" == darwin ]]; then
+          shasum -a 256 -c archive.sha256 || fail "Checksum verification failed for $archive."
+        else
+          sha256sum -c archive.sha256 || fail "Checksum verification failed for $archive."
+        fi
+
+        tar -xzf "$archive" hotsym
+        echo "bin=$dir/hotsym" >> "$GITHUB_OUTPUT"
+
+    - name: Run Hotsym
+      shell: bash
+      # Inputs go through the environment, since expanding them inside the script
+      # would let their values inject shell commands.
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        HOTSYM_LICENSE_KEY: ${{ inputs.license-key || env.HOTSYM_LICENSE_KEY }}
+        HOTSYM_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_PKG: ${{ inputs.pkg }}
+        INPUT_BENCH: ${{ inputs.bench }}
+        INPUT_ROUNDS: ${{ inputs.rounds }}
+        INPUT_MIN_DELTA: ${{ inputs.min-delta }}
+        INPUT_ALPHA: ${{ inputs.alpha }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_MAX_BENCHMARKS: ${{ inputs.max-benchmarks }}
+        INPUT_GOFLAGS: ${{ inputs.goflags }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
+        INPUT_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+      run: |
+        set -euo pipefail
+        args=(run)
+        add() { if [[ -n "$2" ]]; then args+=("--$1=$2"); fi; }
+        add base "$INPUT_BASE"
+        add head "$INPUT_HEAD"
+        add pkg "$INPUT_PKG"
+        add bench "$INPUT_BENCH"
+        add rounds "$INPUT_ROUNDS"
+        add min-delta "$INPUT_MIN_DELTA"
+        add alpha "$INPUT_ALPHA"
+        add timeout "$INPUT_TIMEOUT"
+        add max-benchmarks "$INPUT_MAX_BENCHMARKS"
+        add goflags "$INPUT_GOFLAGS"
+        add profile "$INPUT_PROFILE"
+        add comment-pr "$INPUT_COMMENT_PR"
+        add fail-on-regression "$INPUT_FAIL_ON_REGRESSION"
+        # The license key stays in the environment, out of the process list.
+        exec "$HOTSYM_BIN" "${args[@]}"
