@@ -452,7 +452,7 @@ func (b binary) run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		// Benchmark failures are printed to stdout, panics to stderr.
-		return nil, fmt.Errorf("run test binary: %w\n%s", err, tail(slices.Concat(stdout.Bytes(), stderr.Bytes())))
+		return nil, fmt.Errorf("run test binary: %w\n%s", err, failureOutput(slices.Concat(stdout.Bytes(), stderr.Bytes())))
 	}
 	return stdout.Bytes(), nil
 }
@@ -563,12 +563,54 @@ func cpuSuffix(samples []sample) string {
 
 // --- Helpers ---
 
+const (
+	maxErrorOutput = 2048 // bytes of command output quoted in an error
+	failureContext = 10   // lines kept after each failure marker
+)
+
+// failureMarkers identify the lines of test binary output that report a failure.
+// They can appear mid-line, as a benchmark's name is printed before it runs.
+var failureMarkers = [][]byte{
+	[]byte("--- FAIL:"),
+	[]byte("FAIL\t"),
+	[]byte("panic:"),
+	[]byte("fatal error:"),
+}
+
+// failureOutput returns the parts of a failed test binary's output that explain
+// the failure, for use in error messages. Benchmarks that pass after a failure
+// can push it out of the tail, which is used only if there are no markers.
+func failureOutput(out []byte) string {
+	var b strings.Builder
+	i, end := 0, 0 // line number, and where the current block ends
+	for line := range bytes.Lines(out) {
+		if slices.ContainsFunc(failureMarkers, func(m []byte) bool { return bytes.Contains(line, m) }) {
+			if end > 0 && i > end {
+				b.WriteString("...\n")
+			}
+			end = i + 1 + failureContext
+		}
+		if i < end {
+			b.Write(line)
+		}
+		i++
+	}
+	if end == 0 {
+		return tail(out)
+	}
+	// The first failure is the most likely cause, so cut from the end.
+	blocks := strings.TrimSpace(b.String())
+	if len(blocks) > maxErrorOutput {
+		blocks = blocks[:maxErrorOutput] + "..."
+	}
+	return blocks
+}
+
 // tail returns the end of a command's output, for use in error messages.
 func tail(out []byte) string {
-	const limit = 2048
 	out = bytes.TrimSpace(out)
-	if len(out) > limit {
-		out = append([]byte("..."), out[len(out)-limit:]...)
+	if len(out) > maxErrorOutput {
+		out = append([]byte("..."), out[len(out)-maxErrorOutput:]...)
 	}
 	return string(out)
 }
