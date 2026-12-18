@@ -19,7 +19,12 @@ jobs:
 
       - uses: coltonbawkins1-oss/hotsym@v0.1.3
         with:
-          pkg: ./testdata/synth
+          pkg: ./testdata/demo
           fail-on-regression: "true"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Capture 12 raw unpaired runs (for landing page noise chart)
+        if: always()
+        run: |
+          go test -bench=BenchmarkVerifySignature -count=12 ./testdata/demo
