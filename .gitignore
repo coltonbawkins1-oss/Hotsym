@@ -1,0 +1,17 @@
+﻿# Binaries & build artifacts
+/hotsym
+/hotsym.exe
+/keygen
+/keygen.exe
+/dist/
+*.test
+*.out
+
+# Private licensing keys (NEVER commit)
+*.key
+*.pem
+ed25519_private*
+license.json
+
+# OS / editor
+.DS_Store
