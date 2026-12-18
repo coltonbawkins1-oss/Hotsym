@@ -3,6 +3,7 @@ package demo
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ func BenchmarkVerifySignature(b *testing.B) {
 	payload := []byte("eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyXzQyIn0")
 	sig := ed25519.Sign(priv, payload)
 	tok := append(append([]byte{}, payload...), '.')
-	tok = append(tok, sig...)
+	tok = append(tok, []byte(base64.RawURLEncoding.EncodeToString(sig))...)
 
 	b.ReportAllocs()
 	b.ResetTimer()
