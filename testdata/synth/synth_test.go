@@ -68,7 +68,7 @@ func heavyBaseline(x uint64) uint64 {
 
 //go:noinline
 func targetWork(x uint64) uint64 {
-	for range targetSteps {
+	for range targetSteps * 3 {
 		x ^= x << 13
 		x ^= x >> 7
 		x ^= x << 17
