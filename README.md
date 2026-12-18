@@ -48,7 +48,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: coltonbawkins1-oss/hotsym@v0.1.2
+      - uses: coltonbawkins1-oss/hotsym@v0.1.3
         # Private and internal repositories also need a license key:
         # with:
         #   license-key: ${{ secrets.HOTSYM_LICENSE_KEY }}
