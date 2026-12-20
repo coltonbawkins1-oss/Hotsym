@@ -21,7 +21,8 @@ import (
 
 const (
 	// marker identifies the Hotsym comment, so that later runs update it.
-	marker = "<!-- hotsym-report-v1 -->"
+	marker           = "<!-- hotsym-report-v1 -->"
+	truncationNotice = "\n_Report truncated. The workflow run summary has the full version._\n"
 
 	maxCommentBytes = 65000 // GitHub rejects bodies over 65536 characters
 	commentsPerPage = 100   // the API's maximum
@@ -120,15 +121,52 @@ func findComment(ctx context.Context, env environment) (id int64, found bool, er
 	}
 }
 
-// commentBody prepends the marker and cuts reports that exceed GitHub's limit.
+// commentBody prepends the marker, collapses attribution sections into
+// <details> blocks, and truncates safely under GitHub's 65,536-character limit.
 func commentBody(markdown string) string {
-	body := marker + "\n" + markdown
-	if len(body) <= maxCommentBytes {
-		return body
+	parts := strings.Split(markdown, "\n#### ")
+	summary := parts[0]
+
+	var b strings.Builder
+	b.WriteString(marker)
+	b.WriteByte('\n')
+	b.WriteString(summary)
+
+	// Fallback if the summary table itself exceeds the limit.
+	limit := maxCommentBytes - len(truncationNotice)
+	if b.Len() > limit {
+		raw := b.String()
+		cut := strings.LastIndexByte(raw[:limit], '\n') + 1
+		if cut <= 0 {
+			cut = limit
+		}
+		return raw[:cut] + truncationNotice
 	}
-	// Cut after a complete line, to keep table rows intact.
-	cut := strings.LastIndexByte(body[:maxCommentBytes], '\n') + 1
-	return body[:cut] + "\n_Report truncated. The workflow run summary has the full version._\n"
+
+	omitted := 0
+	for i, section := range parts[1:] {
+		heading, rest, _ := strings.Cut(section, "\n")
+		rest = strings.TrimSpace(rest)
+
+		// Skip sections with no actionable attribution.
+		if rest == "" || strings.Contains(rest, "No function in this module could be attributed.") {
+			continue
+		}
+
+		block := fmt.Sprintf("\n\n<details>\n<summary>Attribution: %s</summary>\n\n%s\n\n</details>", strings.TrimSpace(heading), rest)
+		if b.Len()+len(block) > limit {
+			omitted = len(parts[1:]) - i
+			break
+		}
+		b.WriteString(block)
+	}
+
+	if omitted > 0 {
+		b.WriteString(truncationNotice)
+	} else {
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func writeStepSummary(markdown string) error {
