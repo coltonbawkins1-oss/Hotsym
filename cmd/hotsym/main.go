@@ -39,6 +39,10 @@ const (
 	ExitRegression = 2 // Verified regression when --fail-on-regression=true
 )
 
+// licenseGracePeriod gives paying teams 3 days after expiry to swap in their
+// renewed offline key without breaking CI.
+const licenseGracePeriod = 72 * time.Hour
+
 // RunConfig holds all validated flags for `hotsym run`.
 type RunConfig struct {
 	Base             string
@@ -82,11 +86,11 @@ func execute(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil {
 			return ExitError
 		}
-		if *key == "" {
+		if strings.TrimSpace(*key) == "" {
 			fmt.Fprintln(os.Stderr, "hotsym verify-license: missing --license-key (or HOTSYM_LICENSE_KEY env var)")
 			return ExitError
 		}
-		payload, err := verifyToken(*key, license.PublicKey, time.Now())
+		payload, _, err := verifyToken(*key, license.PublicKey, time.Now().UTC(), 0)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "hotsym verify-license: %v\n", err)
 			return ExitError
@@ -405,25 +409,36 @@ func splitFlags(s string) ([]string, error) {
 
 // verifyToken checks the signature and expiry of a license key, which has the
 // form base64url(payloadJSON) + "." + base64url(signature), as cmd/keygen signs.
-func verifyToken(token string, pub ed25519.PublicKey, now time.Time) (license.Payload, error) {
+// If grace > 0 and the key expired within that window, it returns inGrace = true.
+func verifyToken(token string, pub ed25519.PublicKey, now time.Time, grace time.Duration) (license.Payload, bool, error) {
 	var none license.Payload
-	encData, encSig, ok := strings.Cut(strings.TrimSpace(token), ".")
+	if len(pub) != ed25519.PublicKeySize {
+		return none, false, errors.New("license verifier public key is misconfigured")
+	}
+
+	cleaned := strings.TrimSpace(strings.Trim(strings.TrimSpace(token), `"'`))
+	encData, encSig, ok := strings.Cut(cleaned, ".")
 	data, dataErr := base64.RawURLEncoding.DecodeString(encData)
 	sig, sigErr := base64.RawURLEncoding.DecodeString(encSig)
-	if !ok || dataErr != nil || sigErr != nil {
-		return none, errors.New("license key is malformed")
+	if !ok || dataErr != nil || sigErr != nil || len(sig) != ed25519.SignatureSize {
+		return none, false, errors.New("license key is malformed")
 	}
 	if !ed25519.Verify(pub, data, sig) {
-		return none, errors.New("license key has an invalid signature")
+		return none, false, errors.New("license key has an invalid signature")
 	}
+
 	var payload license.Payload
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return none, fmt.Errorf("decode license: %w", err)
+		return none, false, fmt.Errorf("decode license: %w", err)
 	}
 	if !now.Before(payload.ExpiresAt) {
-		return none, fmt.Errorf("license for %s expired at %s", payload.Org, payload.ExpiresAt.Format(time.RFC3339))
+		if grace > 0 && now.Before(payload.ExpiresAt.Add(grace)) {
+			return payload, true, nil
+		}
+		return none, false, fmt.Errorf("license for %s expired on %s — renew at https://hotsym.dev",
+			payload.Org, payload.ExpiresAt.Format("2006-01-02"))
 	}
-	return payload, nil
+	return payload, false, nil
 }
 
 // checkLicense enforces the terms of LICENSE: public repositories are free, and
@@ -435,13 +450,13 @@ func checkLicense(key string) error {
 	if public {
 		return nil
 	}
-	if key == "" {
+	if strings.TrimSpace(key) == "" {
 		if repoErr != nil {
-			return fmt.Errorf("cannot confirm that this repository is public, so a license key is required (--license-key or HOTSYM_LICENSE_KEY): %w", repoErr)
+			return fmt.Errorf("cannot confirm that this repository is public, so a license key is required (--license-key or HOTSYM_LICENSE_KEY; get one at https://hotsym.dev): %w", repoErr)
 		}
-		return fmt.Errorf("%s is not a public repository, so a license key is required (--license-key or HOTSYM_LICENSE_KEY)", repo)
+		return fmt.Errorf("%s is a private repository and requires a license key (--license-key or HOTSYM_LICENSE_KEY; get one at https://hotsym.dev)", repo)
 	}
-	payload, err := verifyToken(key, license.PublicKey, time.Now())
+	payload, inGrace, err := verifyToken(key, license.PublicKey, time.Now().UTC(), licenseGracePeriod)
 	if err != nil {
 		return err
 	}
@@ -456,6 +471,11 @@ func checkLicense(key string) error {
 			slices.ContainsFunc(payload.Repos, func(r string) bool { return strings.EqualFold(r, repo) }))
 	if !covered {
 		return fmt.Errorf("license for %s does not cover %s", payload.Org, repo)
+	}
+
+	if inGrace {
+		warnLicensef("license for %s expired on %s (in 3-day grace period) — update HOTSYM_LICENSE_KEY from your latest Polar email or renew at https://hotsym.dev",
+			payload.Org, payload.ExpiresAt.Format("2006-01-02"))
 	}
 	return nil
 }
@@ -495,6 +515,15 @@ func fail(err error) int {
 
 func warnf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "hotsym: "+format+"\n", args...)
+}
+
+func warnLicensef(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		fmt.Fprintf(os.Stderr, "::warning title=Hotsym License::%s\n", msg)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "hotsym: warning: %s\n", msg)
 }
 
 func printUsage() {

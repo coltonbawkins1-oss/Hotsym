@@ -1,41 +1,38 @@
-# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
 project_name: hotsym
 
+before:
+  hooks:
+    - go mod tidy
+
 builds:
   - id: hotsym
-    main: ./cmd/hotsym
+    main: ./cmd/hotsym # Change to "." if your main.go is in the repo root
     binary: hotsym
     env:
       - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    ldflags:
-      - -s -w -X main.version={{.Version}}
     goos:
       - linux
       - darwin
     goarch:
       - amd64
       - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
 
 archives:
-  - id: hotsym
-    ids:
-      - hotsym
-    formats:
-      - tar.gz
-    # For example hotsym_1.2.3_linux_amd64.tar.gz
+  - formats: ["tar.gz"]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files:
-      - LICENSE # BSL 1.1 must accompany every copy
 
 checksum:
-  name_template: checksums.txt
+  name_template: "checksums.txt"
   algorithm: sha256
 
-release:
-  github:
-    owner: coltonbawkins1-oss
-    name: hotsym
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
