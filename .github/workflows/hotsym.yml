@@ -17,7 +17,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: coltonbawkins1-oss/hotsym@v0.1.0
+      - uses: coltonbawkins1-oss/hotsym@v1
         with:
           pkg: ./testdata/synth
           fail-on-regression: "true"
