@@ -52,7 +52,7 @@ inputs:
     default: ""
   version:
     description: Hotsym release to run.
-    default: v0.1.0
+    default: v1.0.0
 
 runs:
   using: composite
