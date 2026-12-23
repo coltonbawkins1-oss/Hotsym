@@ -24,7 +24,7 @@ import (
 // slows the benchmark by 20%, all of it due to targetWork.
 const (
 	heavySteps  = 4000
-	targetSteps = 1000
+	targetSteps = 2000
 )
 
 // Results are stored here so that the compiler cannot discard the work.
