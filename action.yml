@@ -52,7 +52,7 @@ inputs:
     default: ""
   version:
     description: Hotsym release to run.
-    default: v1.0.0
+    default: v1.0.1
 
 runs:
   using: composite
@@ -80,7 +80,7 @@ runs:
         # Tags start with "v", but archive names do not.
         version="${INPUT_VERSION#v}"
         [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
-          fail "The version input must be a release such as v0.1.0."
+          fail "The version input must be a release such as v1.0.1."
 
         archive="hotsym_${version}_${os}_${arch}.tar.gz"
         url="https://github.com/coltonbawkins1-oss/hotsym/releases/download/v${version}"
