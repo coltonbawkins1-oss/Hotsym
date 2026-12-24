@@ -21,5 +21,5 @@ jobs:
 
       - uses: coltonbawkins1-oss/hotsym@v1
         with:
-          bench: "BenchmarkOneRouteJSON$|BenchmarkGithub$"
+          pkg: ./testdata/synth
           fail-on-regression: "true"
