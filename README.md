@@ -80,7 +80,7 @@ If your repository has a large benchmark suite, narrow the run with `pkg` and `b
       - uses: coltonbawkins1-oss/hotsym@v1
         with:
           pkg: ./internal/router
-          bench: "BenchmarkOneRouteJSON$\vert{}BenchmarkGithub$"
+          bench: "BenchmarkOneRouteJSON$|BenchmarkGithub$"
           fail-on-regression: "true"
 ```
 
